@@ -444,10 +444,23 @@ def get_dashboard(db: Session = Depends(get_db)):
 # ── Cross-Platform (简化版，保留给 Dashboard 使用) ──
 
 
-def _get_cross_platform_data(db: Session) -> tuple[dict, dict, dict]:
-    """获取双榜交叉数据: (douban_entries, imdb_entries, movie_meta)"""
-    douban_ver = _latest_confirmed_version(db, "douban")
-    imdb_ver = _latest_confirmed_version(db, "imdb")
+def _get_cross_platform_data(
+    db: Session,
+    douban_tag: str | None = None,
+    imdb_tag: str | None = None,
+) -> tuple[dict, dict, dict]:
+    """获取双榜交叉数据: (douban_entries, imdb_entries, movie_meta)
+
+    douban_tag / imdb_tag 可选，不传则取最新版本。
+    """
+    douban_ver = (
+        _version_by_tag(db, "douban", douban_tag) if douban_tag
+        else _latest_confirmed_version(db, "douban")
+    )
+    imdb_ver = (
+        _version_by_tag(db, "imdb", imdb_tag) if imdb_tag
+        else _latest_confirmed_version(db, "imdb")
+    )
     if not douban_ver or not imdb_ver:
         return {}, {}, {}
 
@@ -461,9 +474,13 @@ def _get_cross_platform_data(db: Session) -> tuple[dict, dict, dict]:
 
 
 @router.get("/cross-platform/overlap", response_model=OverlapData)
-def get_overlap(db: Session = Depends(get_db)):
+def get_overlap(
+    douban_tag: str | None = Query(None, description="豆瓣版本 tag，默认取最新"),
+    imdb_tag: str | None = Query(None, description="IMDb 版本 tag，默认取最新"),
+    db: Session = Depends(get_db),
+):
     """双榜重叠率"""
-    douban_map, imdb_map, _ = _get_cross_platform_data(db)
+    douban_map, imdb_map, _ = _get_cross_platform_data(db, douban_tag=douban_tag, imdb_tag=imdb_tag)
     if not douban_map or not imdb_map:
         return OverlapData()
 
@@ -480,10 +497,12 @@ def get_overlap(db: Session = Depends(get_db)):
 @router.get("/cross-platform/unique-movies", response_model=UniqueMoviesReport)
 def get_unique_movies(
     top_n: int = Query(10, ge=1, le=20),
+    douban_tag: str | None = Query(None, description="豆瓣版本 tag，默认取最新"),
+    imdb_tag: str | None = Query(None, description="IMDb 版本 tag，默认取最新"),
     db: Session = Depends(get_db),
 ):
     """仅上榜一个榜单的电影，按该榜单排名排序"""
-    douban_map, imdb_map, meta_map = _get_cross_platform_data(db)
+    douban_map, imdb_map, meta_map = _get_cross_platform_data(db, douban_tag=douban_tag, imdb_tag=imdb_tag)
     if not douban_map or not imdb_map:
         return UniqueMoviesReport()
 

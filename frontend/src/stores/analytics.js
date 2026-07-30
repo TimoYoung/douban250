@@ -11,6 +11,7 @@ import {
 
 // 模块级请求计数器，非响应式（无需触发 Vue 依赖通知）
 let distRequestId = 0
+let overlapRequestId = 0
 
 export const useAnalyticsStore = defineStore('analytics', {
   state: () => ({
@@ -49,13 +50,26 @@ export const useAnalyticsStore = defineStore('analytics', {
       }
     },
 
-    async loadOverlapAndUnique() {
-      const [overlapRes, uniqueRes] = await Promise.all([
-        fetchOverlap(),
-        fetchUniqueMovies(),
-      ])
-      this.overlap = overlapRes.data
-      this.uniqueMovies = uniqueRes.data
+    async loadOverlapAndUnique(params = {}) {
+      // 入口清空旧数据，触发 UI loading 态
+      this.overlap = null
+      this.uniqueMovies = null
+      const myRequestId = ++overlapRequestId
+      try {
+        const [overlapRes, uniqueRes] = await Promise.all([
+          fetchOverlap(params),
+          fetchUniqueMovies(10, params),
+        ])
+        // 仅当请求仍为最新时才写入 store，丢弃过期请求的结果
+        if (myRequestId !== overlapRequestId) return
+        this.overlap = overlapRes.data
+        this.uniqueMovies = uniqueRes.data
+      } catch (e) {
+        if (myRequestId !== overlapRequestId) return
+        this.overlap = null
+        this.uniqueMovies = null
+        throw e
+      }
     },
 
     async loadDistribution(source = 'douban', params = {}) {

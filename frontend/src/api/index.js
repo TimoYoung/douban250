@@ -254,12 +254,12 @@ export function fetchDashboard() {
   return api.get('/analytics/dashboard')
 }
 
-export function fetchOverlap() {
-  return api.get('/analytics/cross-platform/overlap')
+export function fetchOverlap(params = {}) {
+  return api.get('/analytics/cross-platform/overlap', { params })
 }
 
-export function fetchUniqueMovies(topN = 10) {
-  return api.get('/analytics/cross-platform/unique-movies', { params: { top_n: topN } })
+export function fetchUniqueMovies(topN = 10, extraParams = {}) {
+  return api.get('/analytics/cross-platform/unique-movies', { params: { top_n: topN, ...extraParams } })
 }
 
 export function fetchDistribution(source = 'douban', params = {}) {

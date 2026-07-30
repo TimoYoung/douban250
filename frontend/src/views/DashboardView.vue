@@ -191,52 +191,6 @@
         </div>
       </div>
 
-      <!-- Cross-platform section (standalone row) -->
-      <div class="section-card">
-        <div class="section-header">
-          <div class="section-header-text">
-            <span class="section-title">⚔️ 豆瓣 vs IMDb</span>
-            <div class="section-subtitle" v-if="analytics.dashboard.douban.latest_tag && analytics.dashboard.imdb.latest_tag">
-              两榜最新版本对比 · 豆瓣 {{ analytics.dashboard.douban.latest_tag }} vs IMDb {{ analytics.dashboard.imdb.latest_tag }}
-            </div>
-          </div>
-          <router-link
-            v-if="analytics.dashboard.douban.latest_version_id && analytics.dashboard.imdb.latest_version_id"
-            :to="{ path: '/compare', query: { sourceA: 'douban', sourceB: 'imdb', usePrev: 'false', versionA: analytics.dashboard.douban.latest_version_id, versionB: analytics.dashboard.imdb.latest_version_id } }"
-            class="view-all">查看全部 →</router-link>
-        </div>
-        <div class="cross-platform-body">
-          <!-- Venn diagram -->
-          <div class="venn-section" v-if="analytics.overlap">
-            <VennDiagram
-              :only-a="analytics.overlap.only_douban"
-              :both="analytics.overlap.both"
-              :only-b="analytics.overlap.only_imdb"
-            />
-            <div class="overlap-rate">重叠率 {{ overlapPercent }}%</div>
-          </div>
-          <!-- Unique movies lists -->
-          <div class="unique-lists" v-if="analytics.uniqueMovies">
-            <div class="unique-col">
-              <div class="unique-col-header douban-text">仅豆瓣 Top {{ analytics.uniqueMovies.only_douban?.length || 0 }}</div>
-              <div v-for="m in analytics.uniqueMovies.only_douban" :key="m.movie_id" class="unique-item" @click="goMovieDetail(m)">
-                <span class="unique-rank">#{{ m.rank }}</span>
-                <span class="unique-title">{{ m.title }}</span>
-              </div>
-              <div v-if="!analytics.uniqueMovies.only_douban?.length" class="unique-empty">无</div>
-            </div>
-            <div class="unique-col">
-              <div class="unique-col-header imdb-text">仅 IMDb Top {{ analytics.uniqueMovies.only_imdb?.length || 0 }}</div>
-              <div v-for="m in analytics.uniqueMovies.only_imdb" :key="m.movie_id" class="unique-item" @click="goMovieDetail(m)">
-                <span class="unique-rank">#{{ m.rank }}</span>
-                <span class="unique-title">{{ m.title }}</span>
-              </div>
-              <div v-if="!analytics.uniqueMovies.only_imdb?.length" class="unique-empty">无</div>
-            </div>
-          </div>
-        </div>
-      </div>
-
       <!-- Distribution + Version pickers -->
       <div class="section-card">
         <div class="section-header">
@@ -249,13 +203,6 @@
             </div>
             <a :href="distDetailUrl" class="view-all">查看详情 →</a>
           </div>
-        </div>
-
-        <!-- Tabs: 类型 | 国家 | 年代 -->
-        <div class="dist-tabs">
-          <button :class="{ active: distTab === 'genres' }" @click="distTab = 'genres'">类型</button>
-          <button :class="{ active: distTab === 'countries' }" @click="distTab = 'countries'">国家</button>
-          <button :class="{ active: distTab === 'years' }" @click="distTab = 'years'">年代</button>
         </div>
 
         <!-- Version timelines -->
@@ -286,6 +233,47 @@
               @update:modelValue="onImdbVerChange"
             />
           </div>
+        </div>
+
+        <!-- Venn + Top10 (compare mode only) -->
+        <template v-if="distSource === 'compare' && (analytics.overlap || analytics.uniqueMovies || overlapLoading)">
+          <div class="cross-platform-inline" v-if="analytics.overlap && analytics.uniqueMovies">
+            <div class="venn-section">
+              <VennDiagram
+                :only-a="analytics.overlap.only_douban"
+                :both="analytics.overlap.both"
+                :only-b="analytics.overlap.only_imdb"
+              />
+              <div class="overlap-rate">重叠率 {{ overlapPercent }}%</div>
+            </div>
+            <div class="unique-lists">
+              <div class="unique-col">
+                <div class="unique-col-header douban-text">仅豆瓣 Top {{ analytics.uniqueMovies.only_douban?.length || 0 }}</div>
+                <div v-for="m in analytics.uniqueMovies.only_douban" :key="m.movie_id" class="unique-item" @click="goMovieDetail(m)">
+                  <span class="unique-rank">#{{ m.rank }}</span>
+                  <span class="unique-title">{{ m.title }}</span>
+                </div>
+                <div v-if="!analytics.uniqueMovies.only_douban?.length" class="unique-empty">无</div>
+              </div>
+              <div class="unique-col">
+                <div class="unique-col-header imdb-text">仅 IMDb Top {{ analytics.uniqueMovies.only_imdb?.length || 0 }}</div>
+                <div v-for="m in analytics.uniqueMovies.only_imdb" :key="m.movie_id" class="unique-item" @click="goMovieDetail(m)">
+                  <span class="unique-rank">#{{ m.rank }}</span>
+                  <span class="unique-title">{{ m.title }}</span>
+                </div>
+                <div v-if="!analytics.uniqueMovies.only_imdb?.length" class="unique-empty">无</div>
+              </div>
+            </div>
+          </div>
+          <div v-else-if="overlapLoading" class="cross-platform-loading">加载中…</div>
+          <div class="cross-platform-divider"></div>
+        </template>
+
+        <!-- Tabs: 类型 | 国家 | 年代 -->
+        <div class="dist-tabs">
+          <button :class="{ active: distTab === 'genres' }" @click="distTab = 'genres'">类型</button>
+          <button :class="{ active: distTab === 'countries' }" @click="distTab = 'countries'">国家</button>
+          <button :class="{ active: distTab === 'years' }" @click="distTab = 'years'">年代</button>
         </div>
 
         <!-- Chart -->
@@ -328,6 +316,7 @@ const error = ref('')
 const distSource = ref('compare')
 const distTab = ref('genres')
 const distLoading = ref(false)
+const overlapLoading = ref(false)
 
 // 分布图数据源：compare 模式用 compareDistribution，单源模式用 distribution
 const activeDistribution = computed(() =>
@@ -438,7 +427,6 @@ onMounted(async () => {
   try {
     await analytics.loadDashboard()
     await Promise.all([
-      analytics.loadOverlapAndUnique(),
       analytics.loadRecentDebuts(3),
       analytics.loadRecentDrops(3),
     ])
@@ -459,7 +447,13 @@ onMounted(async () => {
       selectedImdbVerId.value = latestI.id
     }
 
-    await loadDistributionData()
+    // 加载分布数据和重叠数据（并行，减少初始加载耗时）
+    error.value = ''
+    const loadTasks = [loadDistributionData()]
+    if (distSource.value === 'compare' && doubanTags.value.length && imdbTags.value.length) {
+      loadTasks.push(loadOverlapData())
+    }
+    await Promise.all(loadTasks)
   } catch (e) {
     error.value = e.response?.data?.detail || '加载失败'
   } finally {
@@ -468,7 +462,6 @@ onMounted(async () => {
 })
 
 async function loadDistributionData() {
-  error.value = ''
   distLoading.value = true
   try {
     if (distSource.value === 'compare') {
@@ -492,6 +485,22 @@ async function loadDistributionData() {
   }
 }
 
+async function loadOverlapData() {
+  if (distSource.value !== 'compare') return
+  const dTag = currentDoubanVer.value?.tag
+  const iTag = currentImdbVer.value?.tag
+  if (!dTag || !iTag) return
+  overlapLoading.value = true
+  try {
+    await analytics.loadOverlapAndUnique({ douban_tag: dTag, imdb_tag: iTag })
+  } catch (e) {
+    error.value = '重叠数据加载失败'
+    console.error('loadOverlapData failed:', e)
+  } finally {
+    overlapLoading.value = false
+  }
+}
+
 function switchDistSource(source) {
   // 先清空旧数据（computed 依赖 distSource，必须在切换前清除，避免一帧内引用旧来源数据）
   analytics.distribution = null
@@ -503,22 +512,29 @@ function switchDistSource(source) {
   } else if (source === 'imdb' && imdbTags.value.length) {
     selectedVersionId.value = imdbTags.value[imdbTags.value.length - 1].id
   }
+  error.value = ''
   loadDistributionData()
+  if (source === 'compare') loadOverlapData()
 }
 
 function onSingleVersionChange(newId) {
   selectedVersionId.value = newId
+  error.value = ''
   loadDistributionData()
 }
 
 function onDoubanVerChange(newId) {
   selectedDoubanVerId.value = newId
+  error.value = ''
   loadDistributionData()
+  loadOverlapData()
 }
 
 function onImdbVerChange(newId) {
   selectedImdbVerId.value = newId
+  error.value = ''
   loadDistributionData()
+  loadOverlapData()
 }
 
 function goMovieDetail(movie) {
@@ -841,11 +857,23 @@ function goMovieDetail(movie) {
 .source-toggle button.active { background: #6366f1; color: #fff; border-color: #6366f1; }
 .source-toggle button:hover:not(.active) { background: #fafafa; color: #3f3f46; }
 
-/* Cross-platform */
-.cross-platform-body {
+/* Cross-platform (inline in distribution card) */
+.cross-platform-inline {
   display: flex;
   gap: 24px;
   align-items: flex-start;
+}
+
+.cross-platform-divider {
+  border-top: 1px solid rgba(228, 228, 231, 0.6);
+  margin: 16px 0;
+}
+
+.cross-platform-loading {
+  font-size: 12px;
+  color: #a1a1aa;
+  padding: 12px 0;
+  text-align: center;
 }
 
 .venn-section {
@@ -1116,7 +1144,7 @@ function goMovieDetail(movie) {
 @media (max-width: 768px) {
   .kpi-row { grid-template-columns: 1fr; }
   .history-row { grid-template-columns: 1fr; }
-  .cross-platform-body { flex-direction: column; }
+  .cross-platform-inline { flex-direction: column; }
   .unique-lists { grid-template-columns: 1fr; }
   .rank-list-row { grid-template-columns: 1fr; }
 }

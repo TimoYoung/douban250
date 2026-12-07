@@ -10,6 +10,7 @@ IMDb Top 250 爬虫。
 """
 
 import re
+import sys
 import time
 import random
 import logging
@@ -59,6 +60,70 @@ def _update_progress(**kwargs):
 
 # ── IMDb 数据获取 ──────────────────────────────────────────────
 
+_WAF_INIT_SCRIPT = """
+Object.defineProperty(navigator, 'webdriver', { get: () => undefined });
+const brands = [
+  {brand: 'Chromium', version: '__MAJOR__'},
+  {brand: 'Google Chrome', version: '__MAJOR__'},
+  {brand: 'Not/A)Brand', version: '99'},
+];
+const uad = {
+  brands,
+  mobile: false,
+  platform: '__PLATFORM__',
+  toJSON() { return {brands, mobile: false, platform: '__PLATFORM__'}; },
+  getHighEntropyValues: async () => ({
+    brands,
+    mobile: false,
+    platform: '__PLATFORM__',
+    architecture: 'x86',
+    bitness: '64',
+    model: '',
+    platformVersion: '',
+    uaFullVersion: '__VERSION__',
+    fullVersionList: brands.map(b => ({brand: b.brand, version: '__VERSION__'})),
+  }),
+};
+Object.defineProperty(navigator, 'userAgentData', { get: () => uad });
+"""
+
+
+def _waf_browser_profile(version: str) -> dict:
+    """构造与当前 Chromium 版本一致的 UA / Client Hints。
+
+    IMDb 的 AWS WAF 会把请求头里的 Chrome 版本、sec-ch-ua 品牌和真正执行
+    JS challenge 的浏览器对上。版本写死（或默认的 HeadlessChrome 品牌）会被
+    升级成交互式验证码，榜单页根本不会返回。
+    """
+    if not re.fullmatch(r"\d+(?:\.\d+){1,3}", version or ""):
+        version = "0.0.0.0"
+    major = version.split(".", 1)[0]
+    if sys.platform == "darwin":
+        oscpu, platform = "Macintosh; Intel Mac OS X 10_15_7", "macOS"
+    elif sys.platform.startswith("win"):
+        oscpu, platform = "Windows NT 10.0; Win64; x64", "Windows"
+    else:
+        oscpu, platform = "X11; Linux x86_64", "Linux"
+    script = (_WAF_INIT_SCRIPT
+              .replace("__MAJOR__", major)
+              .replace("__PLATFORM__", platform)
+              .replace("__VERSION__", version))
+    return {
+        "user_agent": (
+            f"Mozilla/5.0 ({oscpu}) AppleWebKit/537.36 "
+            f"(KHTML, like Gecko) Chrome/{version} Safari/537.36"
+        ),
+        "extra_http_headers": {
+            "sec-ch-ua": (
+                f'"Chromium";v="{major}", "Google Chrome";v="{major}", '
+                f'"Not/A)Brand";v="99"'
+            ),
+            "sec-ch-ua-mobile": "?0",
+            "sec-ch-ua-platform": f'"{platform}"',
+        },
+        "init_script": script,
+    }
+
 
 def fetch_imdb_top250() -> list[dict]:
     """使用 Playwright 爬取 IMDb Top 250 页面，返回电影列表。"""
@@ -69,17 +134,18 @@ def fetch_imdb_top250() -> list[dict]:
     movies = []
 
     with sync_playwright() as p:
-        browser = p.chromium.launch(headless=settings.playwright_headless)
+        browser = p.chromium.launch(
+            headless=settings.playwright_headless,
+            args=["--disable-blink-features=AutomationControlled"],
+        )
+        profile = _waf_browser_profile(browser.version)
         context = browser.new_context(
-            user_agent="Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) "
-                       "AppleWebKit/537.36 (KHTML, like Gecko) "
-                       "Chrome/131.0.0.0 Safari/537.36",
+            user_agent=profile["user_agent"],
             locale="en-US",
+            viewport={"width": 1440, "height": 900},
+            extra_http_headers=profile["extra_http_headers"],
         )
-        # 移除自动化标记，防止 AWS WAF 触发 CAPTCHA 挑战
-        context.add_init_script(
-            'Object.defineProperty(navigator, "webdriver", { get: () => undefined })'
-        )
+        context.add_init_script(profile["init_script"])
         page = context.new_page()
 
         logger.info("Fetching IMDb Top 250...")

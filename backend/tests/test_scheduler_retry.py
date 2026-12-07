@@ -27,6 +27,7 @@ class TestRunImdbRetry:
 
             _run_imdb()
 
+            mock_retry_mgr.cancel_retry.assert_called_once_with("imdb")
             mock_retry_mgr.schedule_retry.assert_called_once_with(
                 "imdb", "网络超时")
 
@@ -65,4 +66,5 @@ class TestRunTop250Retry:
 
             _run_top250()
 
+            mock_retry_mgr.cancel_retry.assert_called_once_with("top250")
             mock_retry_mgr.schedule_retry.assert_called_once()

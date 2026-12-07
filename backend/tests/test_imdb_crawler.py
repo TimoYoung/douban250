@@ -5,7 +5,9 @@ import json
 
 import pytest
 
-from app.services.imdb_crawler import fetch_imdb_top250, _fetch_imdb_id_from_douban_detail
+from app.services.imdb_crawler import (
+    fetch_imdb_top250, _fetch_imdb_id_from_douban_detail, _waf_browser_profile,
+)
 from app.utils.douban_fetcher import AntiCrawlBlock, PageFetchTimeout
 
 
@@ -46,12 +48,51 @@ def _mock_playwright_context(evaluate_return):
     mock_context.new_page.return_value = mock_page
 
     mock_browser = MagicMock()
+    mock_browser.version = "148.0.7778.96"
     mock_browser.new_context.return_value = mock_context
 
     mock_pw = MagicMock()
     mock_pw.chromium.launch.return_value = mock_browser
 
     return mock_pw
+
+
+class TestWafBrowserProfile:
+    """AWS WAF rejects a stale or HeadlessChrome client hint."""
+
+    def test_profile_matches_real_version_and_hides_headless(self):
+        profile = _waf_browser_profile("148.0.7778.96")
+
+        assert "HeadlessChrome" not in profile["user_agent"]
+        assert "Chrome/148.0.7778.96" in profile["user_agent"]
+        assert "131.0.0.0" not in profile["user_agent"]
+        sec_ch_ua = profile["extra_http_headers"]["sec-ch-ua"]
+        assert 'v="148"' in sec_ch_ua
+        assert "HeadlessChrome" not in sec_ch_ua
+        assert "HeadlessChrome" not in profile["init_script"]
+        assert "148.0.7778.96" in profile["init_script"]
+
+    def test_invalid_version_falls_back(self):
+        profile = _waf_browser_profile("Chrome/Headless")
+        assert "HeadlessChrome" not in profile["user_agent"]
+        assert "Chrome/0.0.0.0" in profile["user_agent"]
+
+    def test_fetch_sends_profile_matching_browser_version(self):
+        next_data = _make_next_data(MOCK_MOVIES)
+        mock_pw = _mock_playwright_context(next_data)
+
+        with patch("playwright.sync_api.sync_playwright") as mock_sp:
+            mock_sp.return_value.__enter__ = MagicMock(return_value=mock_pw)
+            mock_sp.return_value.__exit__ = MagicMock(return_value=False)
+            fetch_imdb_top250()
+
+        mock_browser = mock_pw.chromium.launch.return_value
+        kwargs = mock_browser.new_context.call_args.kwargs
+        assert "Chrome/148.0.7778.96" in kwargs["user_agent"]
+        assert "HeadlessChrome" not in kwargs["user_agent"]
+        assert 'v="148"' in kwargs["extra_http_headers"]["sec-ch-ua"]
+        launch_args = mock_pw.chromium.launch.call_args.kwargs["args"]
+        assert "--disable-blink-features=AutomationControlled" in launch_args
 
 
 class TestFetchImdbTop250Fallback:
